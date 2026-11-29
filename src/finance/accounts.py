@@ -19,3 +19,11 @@ def add_account(db: sqlite3.Connection, name: str, currency: str) -> None:
 
 def list_accounts(db: sqlite3.Connection) -> list[tuple[str, str]]:
     return db.execute("SELECT name, currency FROM accounts ORDER BY name").fetchall()
+
+
+def find_account(db: sqlite3.Connection, name: str) -> tuple[int, str]:
+    """Return the account's ID and currency."""
+    row = db.execute("SELECT id, currency FROM accounts WHERE name = ?", (name.strip(),))
+    if (account := row.fetchone()) is None:
+        raise FinanceError(f"There is no account named '{name}'.")
+    return account

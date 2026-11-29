@@ -4,7 +4,7 @@ import pytest
 
 from finance.accounts import add_account, list_accounts
 from finance.cli import main
-from finance.db import transaction
+from finance.db import MIGRATIONS, transaction
 
 
 @pytest.fixture(autouse=True)
@@ -46,3 +46,16 @@ def test_unknown_database_is_not_changed(database):
 
     assert main(["account", "list"]) == 1
     assert database.read_bytes() == before
+
+
+def test_older_database_is_upgraded_without_losing_data(database):
+    old = sqlite3.connect(database)
+    old.execute(MIGRATIONS[0][0])
+    old.execute("INSERT INTO accounts (name, currency) VALUES ('mBank', 'PLN')")
+    old.execute("PRAGMA user_version = 1")
+    old.commit()
+    old.close()
+
+    with transaction() as db:
+        assert list_accounts(db) == [("mBank", "PLN")]
+        assert db.execute("SELECT * FROM operations").fetchall() == []

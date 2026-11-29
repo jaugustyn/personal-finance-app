@@ -17,6 +17,36 @@ MIGRATIONS = (
         ) STRICT
         """,
     ),
+    (
+        """
+        CREATE TABLE imports (
+            id INTEGER PRIMARY KEY,
+            source TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            file_sha256 TEXT NOT NULL,
+            imported_at TEXT NOT NULL
+        ) STRICT
+        """,
+        # import_id and line show where the operation was first found.
+        # amount is in hundredths of the account's currency, such as grosze.
+        """
+        CREATE TABLE operations (
+            id INTEGER PRIMARY KEY,
+            account_id INTEGER NOT NULL REFERENCES accounts (id),
+            import_id INTEGER NOT NULL REFERENCES imports (id),
+            line INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            amount INTEGER NOT NULL CHECK (amount <> 0),
+            counterparty TEXT NOT NULL,
+            description TEXT NOT NULL,
+            reference TEXT NOT NULL,
+            occurrence INTEGER NOT NULL CHECK (occurrence > 0),
+            UNIQUE (
+                account_id, date, amount, counterparty, description, reference, occurrence
+            )
+        ) STRICT
+        """,
+    ),
 )
 
 
