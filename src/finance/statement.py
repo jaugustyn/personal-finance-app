@@ -3,7 +3,7 @@ import csv
 import io
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, time
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,8 @@ class Operation:
     description: str
     reference: str = ""
     product: str = ""  # Separates accounts that share one file.
+    time: str | None = None  # HH:MM:SS
+    balance: int | None = None  # After the operation, as reported by the bank.
 
 
 class SkipRow(Exception):
@@ -86,6 +88,14 @@ def parse_date(text: str) -> str:
         except ValueError:
             pass
     raise ValueError("invalid date")
+
+
+def parse_time(text: str) -> str:
+    """Return the time from text such as '2026-04-01 12:30:00'."""
+    try:
+        return time.strptime(text.partition(" ")[2], "%H:%M:%S").isoformat()
+    except ValueError:
+        raise ValueError("invalid time") from None
 
 
 def parse_amount(text: str) -> int:

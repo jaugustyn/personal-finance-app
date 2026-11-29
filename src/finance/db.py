@@ -47,6 +47,11 @@ MIGRATIONS = (
         ) STRICT
         """,
     ),
+    (
+        "ALTER TABLE operations ADD COLUMN time TEXT",
+        # The account balance after the operation, as reported by the bank.
+        "ALTER TABLE operations ADD COLUMN balance INTEGER",
+    ),
 )
 
 

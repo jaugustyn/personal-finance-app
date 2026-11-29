@@ -61,13 +61,24 @@ def import_file(
     for line, item in operations:
         identity = (item.date, item.amount, item.counterparty, item.description, item.reference)
         occurrences[identity] += 1
-        added += db.execute(
-            "INSERT INTO operations (account_id, import_id, line, date, amount, counterparty,"
-            " description, reference, occurrence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        key = (account_id, *identity, occurrences[identity])
+        is_new = db.execute(
+            "INSERT INTO operations (account_id, date, amount, counterparty, description,"
+            " reference, occurrence, import_id, line, time, balance)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (account_id, date, amount, counterparty, description, reference,"
             " occurrence) DO NOTHING",
-            (account_id, import_id, line, *identity, occurrences[identity]),
+            (*key, import_id, line, item.time, item.balance),
         ).rowcount
+        added += is_new
+        if not is_new:
+            # Complete operations imported before the time and balance were saved.
+            db.execute(
+                "UPDATE operations SET time = ?, balance = ?"
+                " WHERE (account_id, date, amount, counterparty, description, reference,"
+                " occurrence) = (?, ?, ?, ?, ?, ?, ?) AND time IS NULL AND balance IS NULL",
+                (item.time, item.balance, *key),
+            )
     if not added:
         db.execute("DELETE FROM imports WHERE id = ?", (import_id,))
     return ImportResult(source, added, len(operations) - added, skipped)
@@ -133,6 +144,6 @@ def list_operations(db: sqlite3.Connection, account: str) -> list[tuple[str, int
     account_id, _ = find_account(db, account)
     return db.execute(
         "SELECT date, amount, counterparty, description FROM operations"
-        " WHERE account_id = ? ORDER BY date, id",
+        " WHERE account_id = ? ORDER BY date, time, id",
         (account_id,),
     ).fetchall()
