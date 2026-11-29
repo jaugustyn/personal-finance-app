@@ -22,8 +22,7 @@ operations from the same day, only one is saved. An error in any row cancels the
 whole import. Keep the original files, because their rows are not stored.
 
 `balance` works out the starting balance from the first bank balance, adds all
-operations and compares the result with the last bank balance. For now it works
-only for Revolut. A difference means that something is wrong. No difference does
+operations and compares the result with the last bank balance. A difference means that something is wrong. No difference does
 not prove that everything is right: errors can cancel out, and operations before
 the first or after the last one are not checked. With only one row from the bank
 file, the difference is always zero.

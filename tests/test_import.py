@@ -11,12 +11,20 @@ COFFEE = (
     "Card Payment,Current,2026-04-01 10:00:00,2026-04-02 09:00:00,Kawa,-12.50,0.00,PLN,"
     "COMPLETED,87.50\n"
 )
-# As in real files, "Kwota" is repeated and Polish letters in names may be broken.
+# As in real files, "Kwota" is repeated and "Data operacji" can be empty.
 CA = (
-    "Na rachunek;Kategoria transakcji;Rodzaj transakcji;Data operacji;Kwota;Odbiorca;"
-    "Nadawca;Tytu ;Opis;Numer referencyjny;Kwota;Saldo po operacji\n"
+    "Na rachunek;Kategoria transakcji;Nadawca;Odbiorca;Tytuł;Numer referencyjny;"
+    "Data operacji;Data księgowania;Kwota;Kurs;Kwota;Prowizja;Saldo po operacji;Opis\n"
 )
-CA_SHOP = "1;K;R;03.04.2026 12:30:00;99,99 EUR;Sklep;;Zakupy;Opis;A1;-1 041,00 PLN;500,00 PLN\n"
+# The spaces between thousands are non-breaking, as in real files.
+CA_SHOP = (
+    "1;K;;Sklep;Zakupy;A1;02.04.2026;03.04.2026 12:30:00;99,99 EUR;4,2;"
+    "-1\xa0041,00 PLN;0,00 PLN;1\xa0500,00 PLN;Opis\n"
+)
+CA_SALARY = (
+    "1;K;Żółta;;Pensja;A2;;04.04.2026 08:00:00;;;"
+    "5\xa0000,00 PLN;;6\xa0500,00 PLN;Opis\n"
+)
 
 
 @pytest.fixture
@@ -77,20 +85,31 @@ def test_revolut_products_are_never_mixed(run):
 
 
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1250"])
-def test_credit_agricole_uses_the_amount_before_the_balance(run, encoding):
-    income = "1;K;R;04.04.2026;;;Firma;Pensja;Opis;A2;5000,00 PLN;5 500,00 PLN\n"
-    code, _ = run(CA + CA_SHOP + income.replace("Firma", "Żółta"), encoding=encoding)
+def test_credit_agricole_saves_operations_and_balances(run, capsys, encoding):
+    # Real files start with the newest operation.
+    code, _ = run(CA + CA_SALARY + CA_SHOP, encoding=encoding)
     assert code == 0
-    assert saved() == [
+    assert sorted(saved()) == [
         ("2026-04-03", -104100, "Sklep", "Zakupy", "A1"),
         ("2026-04-04", 500000, "Żółta", "Pensja", "A2"),
     ]
+    assert balance_lines(capsys) == ["2541.00", "3959.00", "6500.00", "6500.00", "0.00"]
 
 
-def test_credit_agricole_rejects_another_column_order(run):
-    code, output = run(CA.replace("Kwota;Saldo po", "Prowizja;Saldo po") + CA_SHOP)
+@pytest.mark.parametrize(
+    "bad_row",
+    [
+        CA_SHOP.replace("1\xa0500,00 PLN", ""),
+        CA_SHOP.replace("1\xa0500,00 PLN", "1\xa0500,00 EUR"),
+        CA_SHOP.replace("03.04.2026 12:30:00", ""),
+    ],
+    ids=["no balance", "another currency", "no booking date"],
+)
+def test_credit_agricole_rejects_incomplete_rows(run, bad_row):
+    code, output = run(CA + CA_SALARY + bad_row)
     assert code == 1
-    assert "unexpected column order" in output
+    assert "Line 3" in output
+    assert saved() == []
 
 
 def test_repeated_and_overlapping_files_do_not_create_duplicates(run):
@@ -191,8 +210,6 @@ def test_importing_again_completes_older_operations(run, capsys):
     assert balance_lines(capsys) == ["100.00", "28.50", "128.50", "128.50", "0.00"]
 
 
-def test_balance_is_unknown_without_bank_balances(run, capsys):
-    assert main(["balance", "PLN"]) == 1
-    run(CA + CA_SHOP)
+def test_balance_is_unknown_without_operations(run, capsys):
     assert main(["balance", "PLN"]) == 1
     assert "balance is unknown" in capsys.readouterr().err

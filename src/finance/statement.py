@@ -43,12 +43,6 @@ class Row:
         values = (self._values.get(column_key(column), "") for column in columns)
         return next(filter(None, values), "")
 
-    def before(self, column: str) -> tuple[str, str]:
-        """Return the key and value of the column just before the given one."""
-        items = list(self._values.items())
-        position = list(self._values).index(column_key(column))
-        return items[position - 1] if position else ("", "")
-
 
 def read_csv(content: bytes) -> tuple[set[str], list[Row]]:
     """Return the column keys and all non-empty rows."""

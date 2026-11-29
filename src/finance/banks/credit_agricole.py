@@ -1,34 +1,30 @@
 """Credit Agricole CSV. Each kind of operation fills in different columns."""
 import re
 
-from finance.statement import Operation, Row, parse_amount, parse_date
+from finance.statement import Operation, Row, parse_amount, parse_date, parse_time
 
 NAME = "credit_agricole"
+# Two columns are called "Kwota". The second one is the amount in the account's
+# currency, which changes the balance.
 HEADERS = (
-    "Na rachunek", "Kategoria transakcji", "Rodzaj transakcji", "Data operacji", "Kwota",
+    "Na rachunek", "Kategoria transakcji", "Data księgowania", "Kwota", "Kwota 2",
     "Saldo po operacji", "Opis",
 )
 
 
 def parse(row: Row) -> list[Operation]:
-    # Several columns are called "Kwota". The right one is just before the balance.
-    amount_column, amount_text = row.before("Saldo po operacji")
-    if not amount_column.startswith("kwota"):
-        raise ValueError("unexpected column order")
-    if not row["Saldo po operacji"]:
-        raise ValueError("no balance after the operation, so it may not be booked yet")
-    match = re.fullmatch(r"(.+?)\s*([A-Z]{3})", amount_text)
-    if not match:
-        raise ValueError("the amount has no currency")
-    amount = parse_amount(match[1])
+    amount, currency = _parse_money(row["Kwota 2"])
+    balance, balance_currency = _parse_money(row["Saldo po operacji"])
+    if currency != balance_currency:
+        raise ValueError("the amount and the balance have different currencies")
 
     return [
         Operation(
-            # Unlike the booking date, this one is always present, so it cannot
-            # change between files and create duplicates.
-            date=parse_date(row["Data operacji"]),
+            # "Data operacji" is often empty.
+            date=parse_date(row["Data księgowania"]),
+            time=parse_time(row["Data księgowania"]),
             amount=amount,
-            currency=match[2],
+            currency=currency,
             counterparty=row.first(
                 "Nadawca" if amount > 0 else "Odbiorca", "Miejsce transakcji", "Opis"
             ),
@@ -36,5 +32,14 @@ def parse(row: Row) -> list[Operation]:
             reference=row.first(
                 "Numer referencyjny", "Numer transakcji", "Numer transakcji BLIK"
             ),
+            balance=balance,
         )
     ]
+
+
+def _parse_money(text: str) -> tuple[int, str]:
+    """Convert '-1 234,50 PLN' to (-123450, 'PLN')."""
+    match = re.fullmatch(r"(.+?)\s*([A-Z]{3})", text)
+    if not match:
+        raise ValueError("an amount or a balance is missing or has no currency")
+    return parse_amount(match[1]), match[2]
