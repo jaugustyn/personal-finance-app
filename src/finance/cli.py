@@ -6,7 +6,7 @@ from pathlib import Path
 
 from finance.accounts import add_account, list_accounts
 from finance.db import FinanceError, database_path, transaction
-from finance.operations import import_file, list_operations
+from finance.operations import get_balance, import_file, list_operations
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,6 +30,10 @@ def _parser() -> argparse.ArgumentParser:
     operations = commands.add_parser("operations", help="list an account's operations")
     operations.add_argument("account")
     operations.set_defaults(run=_list_operations)
+
+    balance = commands.add_parser("balance", help="check an account's balance")
+    balance.add_argument("account")
+    balance.set_defaults(run=_balance)
     return parser
 
 
@@ -59,6 +63,21 @@ def _list_operations(db: sqlite3.Connection, args: argparse.Namespace) -> list[s
     lines = []
     for date, amount, counterparty, description in list_operations(db, args.account):
         lines.append(f"{date}  {_money(amount):>12}  {counterparty} | {description}")
+    return lines
+
+
+def _balance(db: sqlite3.Connection, args: argparse.Namespace) -> list[str]:
+    balance = get_balance(db, args.account)
+    calculated = balance.start + balance.operations
+    lines = [
+        f"Starting balance:  {_money(balance.start):>12}",
+        f"Operations:        {_money(balance.operations):>12}",
+        f"Calculated:        {_money(calculated):>12}",
+        f"Bank {balance.date}:   {_money(balance.bank):>12}",
+        f"Difference:        {_money(calculated - balance.bank):>12}",
+    ]
+    if calculated != balance.bank:
+        lines.append("Warning: operations may be missing, repeated or in the wrong order.")
     return lines
 
 

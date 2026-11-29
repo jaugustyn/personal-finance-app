@@ -148,3 +148,51 @@ def test_operations_are_listed_safely_and_linked_to_the_file(run, capsys):
     with transaction() as db:
         query = "SELECT source, file_name, line FROM imports JOIN operations ON import_id = imports.id"
         assert db.execute(query).fetchall() == [("revolut", "statement.csv", 2)]
+
+
+def revolut_row(when, amount, fee, balance):
+    return f"Transfer,Current,x,{when},Anna,{amount},{fee},PLN,COMPLETED,{balance}\n"
+
+
+# As in real files, the rows may not be in the order in which they were completed.
+FIRST = revolut_row("2026-04-01 08:00:00", "-20.00", "1.50", "78.50")
+SECOND = revolut_row("2026-04-01 09:00:00", "50.00", "0.00", "128.50")
+THIRD = revolut_row("2026-04-01 10:00:00", "-8.50", "0.00", "120.00")
+
+
+def balance_lines(capsys):
+    capsys.readouterr()
+    assert main(["balance", "PLN"]) == 0
+    return [line.split()[-1] for line in capsys.readouterr().out.splitlines()]
+
+
+def test_balance_starts_from_the_balance_in_the_file(run, capsys):
+    run(REVOLUT + THIRD + FIRST + SECOND)
+    # Starting balance, operations, calculated, bank and difference.
+    assert balance_lines(capsys) == ["100.00", "20.00", "120.00", "120.00", "0.00"]
+
+
+def test_balance_shows_a_missing_operation_until_it_is_imported(run, capsys):
+    run(REVOLUT + FIRST + THIRD)
+    assert balance_lines(capsys)[:5] == ["100.00", "-30.00", "70.00", "120.00", "-50.00"]
+
+    run(REVOLUT + SECOND)
+    assert balance_lines(capsys)[-1] == "0.00"
+
+
+def test_importing_again_completes_older_operations(run, capsys):
+    run(REVOLUT + FIRST + SECOND)
+    with transaction() as db:
+        db.execute("UPDATE operations SET time = NULL, balance = NULL")
+    assert main(["balance", "PLN"]) == 1
+
+    _, output = run(REVOLUT + FIRST + SECOND)
+    assert "0 added, 3 already in the register" in output
+    assert balance_lines(capsys) == ["100.00", "28.50", "128.50", "128.50", "0.00"]
+
+
+def test_balance_is_unknown_without_bank_balances(run, capsys):
+    assert main(["balance", "PLN"]) == 1
+    run(CA + CA_SHOP)
+    assert main(["balance", "PLN"]) == 1
+    assert "balance is unknown" in capsys.readouterr().err
