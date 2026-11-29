@@ -26,7 +26,7 @@ class Revolut(Bank):
                 currency=row["Currency"].upper(),
                 counterparty=row["Description"],
                 description=description,
-                product=row["Product"],
+                account=row["Product"],
                 balance=balance,
             )
 

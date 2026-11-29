@@ -5,30 +5,36 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+# Databases with versions 1-3 had a different structure and are not supported.
+BASE_VERSION = 3
+
 # Each group upgrades the database by one version. Only add new groups at the
 # end: never change existing ones, because databases already use them.
 MIGRATIONS = (
     (
+        # bank_account is the bank's own identifier, such as an account number.
+        # code is a short name for the user, who can change it.
         """
         CREATE TABLE accounts (
             id INTEGER PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name <> ''),
-            currency TEXT NOT NULL CHECK (currency GLOB '[A-Z][A-Z][A-Z]')
+            code TEXT NOT NULL UNIQUE CHECK (code <> '' AND code NOT GLOB '*[^a-z0-9-]*'),
+            bank TEXT NOT NULL,
+            bank_account TEXT NOT NULL CHECK (bank_account <> ''),
+            currency TEXT NOT NULL CHECK (currency GLOB '[A-Z][A-Z][A-Z]'),
+            UNIQUE (bank, bank_account, currency)
         ) STRICT
         """,
-    ),
-    (
         """
         CREATE TABLE imports (
             id INTEGER PRIMARY KEY,
-            source TEXT NOT NULL,
             file_name TEXT NOT NULL,
             file_sha256 TEXT NOT NULL,
             imported_at TEXT NOT NULL
         ) STRICT
         """,
         # import_id and line show where the operation was first found.
-        # amount is in hundredths of the account's currency, such as grosze.
+        # amount and balance are in hundredths of the currency, such as grosze.
+        # balance is reported by the bank and includes the operation.
         """
         CREATE TABLE operations (
             id INTEGER PRIMARY KEY,
@@ -36,7 +42,9 @@ MIGRATIONS = (
             import_id INTEGER NOT NULL REFERENCES imports (id),
             line INTEGER NOT NULL,
             date TEXT NOT NULL,
+            time TEXT,
             amount INTEGER NOT NULL CHECK (amount <> 0),
+            balance INTEGER,
             counterparty TEXT NOT NULL,
             description TEXT NOT NULL,
             reference TEXT NOT NULL,
@@ -46,11 +54,6 @@ MIGRATIONS = (
             )
         ) STRICT
         """,
-    ),
-    (
-        "ALTER TABLE operations ADD COLUMN time TEXT",
-        # The account balance after the operation, as reported by the bank.
-        "ALTER TABLE operations ADD COLUMN balance INTEGER",
     ),
 )
 
@@ -81,9 +84,15 @@ def transaction() -> Iterator[sqlite3.Connection]:
 def _prepare_schema(db: sqlite3.Connection) -> None:
     version = db.execute("PRAGMA user_version").fetchone()[0]
     is_empty = db.execute("SELECT 1 FROM sqlite_schema").fetchone() is None
-    if version > len(MIGRATIONS) or (version == 0) != is_empty:
-        raise FinanceError("This is not a database for this version of the application.")
-    for statements in MIGRATIONS[version:]:
+    latest = BASE_VERSION + len(MIGRATIONS)
+    if version == 0 and is_empty:
+        version = BASE_VERSION
+    elif not BASE_VERSION < version <= latest:
+        raise FinanceError(
+            f"{database_path()} is from a different version or is not a finance database."
+            " It was not changed. Keep it and set FINANCE_DB to a new file."
+        )
+    for statements in MIGRATIONS[version - BASE_VERSION :]:
         for statement in statements:
             db.execute(statement)
-    db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+    db.execute(f"PRAGMA user_version = {latest}")

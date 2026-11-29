@@ -2,13 +2,14 @@
 import pytest
 
 from finance.banks import BANKS
-from finance.operations import parse_file
+from finance.db import transaction
+from finance.operations import get_balance, import_file, parse_file
 from finance.statement import Operation
 
 CREDIT_AGRICOLE = (
-    "Na rachunek;Kategoria transakcji;Odbiorca;Tytuł;Data księgowania;Kwota;Kwota;"
+    "Na rachunek;Kategoria transakcji;Numer rachunku;Odbiorca;Tytuł;Data księgowania;Kwota;Kwota;"
     "Saldo po operacji;Opis\n"
-    "1;K;Sklep;Zakupy;03.04.2026 12:30:00;;-1\xa0041,00 PLN;1\xa0500,00 PLN;Opis\n"
+    "1;K;11 2222 3333;Sklep;Zakupy;03.04.2026 12:30:00;;-1\xa0041,00 PLN;1\xa0500,00 PLN;Opis\n"
 )
 REVOLUT = (
     "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n"
@@ -17,7 +18,7 @@ REVOLUT = (
 
 # Bank name -> a file and the operations expected from it.
 SAMPLES = {
-    "credit_agricole": (
+    "ca": (
         CREDIT_AGRICOLE,
         [
             Operation(
@@ -27,6 +28,7 @@ SAMPLES = {
                 currency="PLN",
                 counterparty="Sklep",
                 description="Zakupy",
+                account="1122223333",
                 balance=150000,
             )
         ],
@@ -41,7 +43,7 @@ SAMPLES = {
                 currency="EUR",
                 counterparty="Anna",
                 description="Transfer",
-                product="Current",
+                account="Current",
             ),
             Operation(
                 date="2026-04-01",
@@ -50,7 +52,7 @@ SAMPLES = {
                 currency="EUR",
                 counterparty="Anna",
                 description="Fee: Transfer",
-                product="Current",
+                account="Current",
                 balance=7850,
             ),
         ],
@@ -70,3 +72,19 @@ def test_sample_is_recognised_and_read_correctly(name):
     assert bank == name
     assert [operation for _, operation in operations] == expected
     assert not skipped
+
+
+@pytest.mark.parametrize("name", SAMPLES)
+def test_sample_can_be_imported_twice_and_matches_the_bank_balance(name, tmp_path, monkeypatch):
+    monkeypatch.setenv("FINANCE_DB", str(tmp_path / "finance.db"))
+    file = tmp_path / "sample.csv"
+    file.write_text(SAMPLES[name][0], encoding="utf-8")
+
+    with transaction() as db:
+        first = import_file(db, file).accounts
+        second = import_file(db, file).accounts
+        assert sum(result.added for result in first.values()) == len(SAMPLES[name][1])
+        assert sum(result.added for result in second.values()) == 0
+        for code in first:
+            balance = get_balance(db, code)
+            assert balance.start + balance.operations == balance.bank

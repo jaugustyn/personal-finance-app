@@ -18,10 +18,13 @@ class Bank(ABC):
 
     name: str
     headers: tuple[str, ...]  # Columns that identify this bank's files.
+    one_account_per_file: bool = False  # Reject files with more than one account.
 
     @abstractmethod
     def parse(self, row: Row) -> list[Operation]:
         """Convert one row to operations.
+
+        Operation.account must always be the same for the same account.
 
         Raise SkipRow if the row is correct but is not a completed operation.
         Raise ValueError if anything is unexpected: never guess. Do not put

@@ -13,8 +13,8 @@ class Operation:
     currency: str
     counterparty: str
     description: str
+    account: str  # The bank's own identifier of the account.
     reference: str = ""
-    product: str = ""  # Separates accounts that share one file.
     time: str | None = None  # HH:MM:SS
     balance: int | None = None  # After the operation, as reported by the bank.
 

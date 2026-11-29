@@ -1,6 +1,7 @@
 """All data in these tests is made up."""
 import pytest
 
+from finance.accounts import list_accounts
 from finance.cli import main
 from finance.db import transaction
 
@@ -13,16 +14,16 @@ COFFEE = (
 )
 # As in real files, "Kwota" is repeated and "Data operacji" can be empty.
 CA = (
-    "Na rachunek;Kategoria transakcji;Nadawca;Odbiorca;Tytuł;Numer referencyjny;"
+    "Na rachunek;Kategoria transakcji;Numer rachunku;Nadawca;Odbiorca;Tytuł;Numer referencyjny;"
     "Data operacji;Data księgowania;Kwota;Kurs;Kwota;Prowizja;Saldo po operacji;Opis\n"
 )
 # The spaces between thousands are non-breaking, as in real files.
 CA_SHOP = (
-    "1;K;;Sklep;Zakupy;A1;02.04.2026;03.04.2026 12:30:00;99,99 EUR;4,2;"
+    "1;K;11112222;;Sklep;Zakupy;A1;02.04.2026;03.04.2026 12:30:00;99,99 EUR;4,2;"
     "-1\xa0041,00 PLN;0,00 PLN;1\xa0500,00 PLN;Opis\n"
 )
 CA_SALARY = (
-    "1;K;Żółta;;Pensja;A2;;04.04.2026 08:00:00;;;"
+    "1;K;11112222;Żółta;;Pensja;A2;;04.04.2026 08:00:00;;;"
     "5\xa0000,00 PLN;;6\xa0500,00 PLN;Opis\n"
 )
 
@@ -31,25 +32,23 @@ CA_SALARY = (
 def run(tmp_path, monkeypatch, capsys):
     """Import text as a file. Return the exit code and the output."""
     monkeypatch.setenv("FINANCE_DB", str(tmp_path / "finance.db"))
-    main(["account", "add", "PLN", "--currency", "PLN"])
-    main(["account", "add", "EUR", "--currency", "EUR"])
 
-    def run(text, account="PLN", *options, encoding="utf-8"):
+    def run(text, encoding="utf-8"):
         path = tmp_path / "statement.csv"
         path.write_bytes(text.encode(encoding))
         capsys.readouterr()
-        code = main(["import", str(path), "--account", account, *options])
+        code = main(["import", str(path)])
         output = capsys.readouterr()
         return code, output.out + output.err
 
     return run
 
 
-def saved(account="PLN"):
+def saved(account="revolut-current-pln"):
     with transaction() as db:
         return db.execute(
             "SELECT date, amount, counterparty, description, reference FROM operations"
-            " JOIN accounts ON accounts.id = account_id WHERE name = ? ORDER BY operations.id",
+            " JOIN accounts ON accounts.id = account_id WHERE code = ? ORDER BY operations.id",
             (account,),
         ).fetchall()
 
@@ -62,25 +61,41 @@ def test_revolut_keeps_fees_and_reports_skipped_rows(run):
         + "Exchange,Current,x,2026-04-01 08:00:00,Exchange,10.00,0.00,EUR,COMPLETED,10\n"
     )
     assert code == 0
-    assert "2 added" in output
-    assert "Skipped 1: not completed" in output
-    assert "Skipped 1: currency EUR" in output
+    assert "revolut-current-pln: 2 added, 0 already saved  (new account)" in output
+    assert "revolut-current-eur: 1 added" in output
+    assert "skipped 1: not completed" in output
     assert saved() == [
         ("2026-04-01", -10000, "Anna", "Transfer", ""),
         ("2026-04-01", -150, "Anna", "Fee: Transfer", ""),
     ]
 
 
-def test_revolut_products_are_never_mixed(run):
+def test_each_product_has_its_own_account(run):
     text = REVOLUT + COFFEE + COFFEE.replace("Current", "Savings")
-    code, output = run(text)
-    assert code == 1
-    assert "Current, Savings" in output
-    assert saved() == []
+    run(text)
+    assert len(saved("revolut-current-pln")) == len(saved("revolut-savings-pln")) == 1
 
-    code, output = run(text, "PLN", "--product", "Current")
-    assert code == 0
-    assert "Skipped 1: product Savings" in output
+    _, output = run(text)
+    assert output.count("0 added, 1 already saved") == 2
+    assert "new account" not in output
+
+
+def test_credit_agricole_file_must_have_one_account(run):
+    code, output = run(CA + CA_SALARY + CA_SHOP.replace("11112222", "99998888"))
+    assert code == 1
+    assert "should have one account" in output
+    with transaction() as db:
+        assert list_accounts(db) == []
+
+
+def test_one_bad_file_does_not_affect_the_others(tmp_path, run, capsys):
+    bad, good = tmp_path / "bad.csv", tmp_path / "good.csv"
+    bad.write_text("a;b\n1;2\n")
+    good.write_text(REVOLUT + COFFEE)
+    assert main(["import", str(bad), str(tmp_path / "missing.csv"), str(good)]) == 1
+    output = capsys.readouterr()
+    assert "bad.csv: Unknown file format" in output.err
+    assert "missing.csv: Cannot read the file" in output.err
     assert len(saved()) == 1
 
 
@@ -89,11 +104,11 @@ def test_credit_agricole_saves_operations_and_balances(run, capsys, encoding):
     # Real files start with the newest operation.
     code, _ = run(CA + CA_SALARY + CA_SHOP, encoding=encoding)
     assert code == 0
-    assert sorted(saved()) == [
+    assert sorted(saved("ca-2222-pln")) == [
         ("2026-04-03", -104100, "Sklep", "Zakupy", "A1"),
         ("2026-04-04", 500000, "Żółta", "Pensja", "A2"),
     ]
-    assert balance_lines(capsys) == ["2541.00", "3959.00", "6500.00", "6500.00", "0.00"]
+    assert balance_lines(capsys, "ca-2222-pln") == ["2541.00", "3959.00", "6500.00", "6500.00", "0.00"]
 
 
 @pytest.mark.parametrize(
@@ -109,7 +124,7 @@ def test_credit_agricole_rejects_incomplete_rows(run, bad_row):
     code, output = run(CA + CA_SALARY + bad_row)
     assert code == 1
     assert "Line 3" in output
-    assert saved() == []
+    assert saved("ca-2222-pln") == []
 
 
 def test_file_with_damaged_characters_is_rejected(run):
@@ -125,9 +140,9 @@ def test_repeated_and_overlapping_files_do_not_create_duplicates(run):
     tea = COFFEE.replace("Kawa", "Herbata")
     run(REVOLUT + COFFEE)
     _, output = run(REVOLUT + COFFEE)
-    assert "0 added, 1 already in the register" in output
+    assert "0 added, 1 already saved" in output
     _, output = run(REVOLUT + COFFEE + tea)
-    assert "1 added, 1 already in the register" in output
+    assert "1 added, 1 already saved" in output
     assert [row[2] for row in saved()] == ["Kawa", "Herbata"]
 
 
@@ -156,26 +171,19 @@ def test_one_bad_row_cancels_the_whole_import(run, bad_row):
     assert saved() == []
 
 
-def test_wrong_files_and_accounts_are_rejected(run):
-    assert run("a;b\n1;2\n")[0] == 1
-    assert run(REVOLUT + COFFEE, "EUR")[0] == 1
-    assert run(REVOLUT + COFFEE, "Unknown")[0] == 1
-
-    assert run(REVOLUT + COFFEE)[0] == 0
-    code, output = run(CA + CA_SHOP)
-    assert code == 1
-    assert "the account uses revolut" in output
-    assert len(saved()) == 1
+def test_rows_without_an_account_or_currency_are_rejected(run):
+    assert "account is missing" in run(REVOLUT + COFFEE.replace("Current", ""))[1]
+    assert "invalid currency" in run(REVOLUT + COFFEE.replace("PLN", ""))[1]
 
 
 def test_operations_are_listed_safely_and_linked_to_the_file(run, capsys):
     run(REVOLUT + COFFEE.replace("Kawa", "Ka\x1bwa").replace("-12.50", "-0.05"))
-    assert main(["operations", "PLN"]) == 0
+    assert main(["operations", "revolut-current-pln"]) == 0
     assert capsys.readouterr().out == "2026-04-02         -0.05  Ka?wa | Card Payment\n"
 
     with transaction() as db:
-        query = "SELECT source, file_name, line FROM imports JOIN operations ON import_id = imports.id"
-        assert db.execute(query).fetchall() == [("revolut", "statement.csv", 2)]
+        query = "SELECT file_name, line FROM imports JOIN operations ON import_id = imports.id"
+        assert db.execute(query).fetchall() == [("statement.csv", 2)]
 
 
 def revolut_row(when, amount, fee, balance):
@@ -188,9 +196,9 @@ SECOND = revolut_row("2026-04-01 09:00:00", "50.00", "0.00", "128.50")
 THIRD = revolut_row("2026-04-01 10:00:00", "-8.50", "0.00", "120.00")
 
 
-def balance_lines(capsys):
+def balance_lines(capsys, account="revolut-current-pln"):
     capsys.readouterr()
-    assert main(["balance", "PLN"]) == 0
+    assert main(["balance", account]) == 0
     return [line.split()[-1] for line in capsys.readouterr().out.splitlines()]
 
 
@@ -206,19 +214,3 @@ def test_balance_shows_a_missing_operation_until_it_is_imported(run, capsys):
 
     run(REVOLUT + SECOND)
     assert balance_lines(capsys)[-1] == "0.00"
-
-
-def test_importing_again_completes_older_operations(run, capsys):
-    run(REVOLUT + FIRST + SECOND)
-    with transaction() as db:
-        db.execute("UPDATE operations SET time = NULL, balance = NULL")
-    assert main(["balance", "PLN"]) == 1
-
-    _, output = run(REVOLUT + FIRST + SECOND)
-    assert "0 added, 3 already in the register" in output
-    assert balance_lines(capsys) == ["100.00", "28.50", "128.50", "128.50", "0.00"]
-
-
-def test_balance_is_unknown_without_operations(run, capsys):
-    assert main(["balance", "PLN"]) == 1
-    assert "balance is unknown" in capsys.readouterr().err

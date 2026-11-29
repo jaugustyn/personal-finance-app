@@ -1,10 +1,11 @@
+"""Database rules."""
 import sqlite3
 
 import pytest
 
-from finance.accounts import add_account, list_accounts
+from finance.accounts import get_or_create_account, list_accounts
 from finance.cli import main
-from finance.db import MIGRATIONS, transaction
+from finance.db import transaction
 
 
 @pytest.fixture(autouse=True)
@@ -14,48 +15,31 @@ def database(tmp_path, monkeypatch):
     return path
 
 
-def test_accounts_are_saved(capsys):
-    assert main(["account", "add", "mBank", "--currency", "pln"]) == 0
-    assert main(["account", "add", "Revolut EUR", "--currency", "EUR"]) == 0
-    capsys.readouterr()
-
-    assert main(["account", "list"]) == 0
-    assert capsys.readouterr().out == "PLN  mBank\nEUR  Revolut EUR\n"
-
-
-def test_duplicate_account_is_rejected():
-    assert main(["account", "add", "mBank", "--currency", "PLN"]) == 0
-    assert main(["account", "add", "MBANK", "--currency", "EUR"]) == 1
+def test_accounts_get_unique_codes_without_full_numbers():
     with transaction() as db:
-        assert list_accounts(db) == [("mBank", "PLN")]
+        for account in ("111111111234", "999999991234", "111111111234"):
+            get_or_create_account(db, "ca", account, "PLN")
+        get_or_create_account(db, "revolut", "Current", "EUR")
+        assert list_accounts(db) == ["ca-1234-pln", "ca-1234-pln-2", "revolut-current-eur"]
 
 
 def test_error_rolls_back_all_changes():
     with pytest.raises(RuntimeError), transaction() as db:
-        add_account(db, "mBank", "PLN")
+        get_or_create_account(db, "revolut", "Current", "PLN")
         raise RuntimeError
     with transaction() as db:
         assert list_accounts(db) == []
 
 
-def test_unknown_database_is_not_changed(database):
+@pytest.mark.parametrize("version", [0, 1, 3, 99])
+def test_other_databases_are_rejected_unchanged(database, capsys, version):
     other = sqlite3.connect(database)
-    other.execute("CREATE TABLE other (id INTEGER)")
+    other.execute("CREATE TABLE accounts (id INTEGER)")
+    other.execute(f"PRAGMA user_version = {version}")
+    other.commit()
     other.close()
     before = database.read_bytes()
 
-    assert main(["account", "list"]) == 1
+    assert main(["accounts"]) == 1
+    assert "set FINANCE_DB to a new file" in capsys.readouterr().err
     assert database.read_bytes() == before
-
-
-def test_older_database_is_upgraded_without_losing_data(database):
-    old = sqlite3.connect(database)
-    old.execute(MIGRATIONS[0][0])
-    old.execute("INSERT INTO accounts (name, currency) VALUES ('mBank', 'PLN')")
-    old.execute("PRAGMA user_version = 1")
-    old.commit()
-    old.close()
-
-    with transaction() as db:
-        assert list_accounts(db) == [("mBank", "PLN")]
-        assert db.execute("SELECT * FROM operations").fetchall() == []
