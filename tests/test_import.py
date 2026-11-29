@@ -112,6 +112,15 @@ def test_credit_agricole_rejects_incomplete_rows(run, bad_row):
     assert saved() == []
 
 
+def test_file_with_damaged_characters_is_rejected(run):
+    # An editor can cause this by opening a cp1250 file as UTF-8 and saving it.
+    damaged = (CA + CA_SALARY).encode("cp1250").decode("utf-8", errors="replace")
+    code, output = run(damaged)
+    assert code == 1
+    assert "damaged characters" in output
+    assert saved() == []
+
+
 def test_repeated_and_overlapping_files_do_not_create_duplicates(run):
     tea = COFFEE.replace("Kawa", "Herbata")
     run(REVOLUT + COFFEE)

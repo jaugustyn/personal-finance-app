@@ -19,7 +19,8 @@ currency. If the file also has several products, choose one with `--product`.
 You can import the same or overlapping files again without creating duplicates.
 Export whole days. If two files each contain a different one of two identical
 operations from the same day, only one is saved. An error in any row cancels the
-whole import. Keep the original files, because their rows are not stored.
+whole import. Keep the original files, because their rows are not stored. Do not
+open and save them in another program before importing: this can damage them.
 
 `balance` works out the starting balance from the first bank balance, adds all
 operations and compares the result with the last bank balance. A difference means that something is wrong. No difference does

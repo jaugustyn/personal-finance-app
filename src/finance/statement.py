@@ -50,6 +50,13 @@ def read_csv(content: bytes) -> tuple[set[str], list[Row]]:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = content.decode("cp1250")
+    if "\ufffd" in text:
+        # The original letters are lost. The damaged text would be saved, and
+        # importing a correct file later would create duplicates.
+        raise ValueError(
+            "it has damaged characters. Download it again and import it without"
+            " opening or saving it in another program"
+        )
     header = text.partition("\n")[0]
     delimiter = max(";,\t", key=header.count)
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
