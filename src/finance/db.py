@@ -5,14 +5,19 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
-SCHEMA = """
-CREATE TABLE accounts (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name <> ''),
-    currency TEXT NOT NULL CHECK (currency GLOB '[A-Z][A-Z][A-Z]')
-) STRICT
-"""
+# Each group upgrades the database by one version. Only add new groups at the
+# end: never change existing ones, because databases already use them.
+MIGRATIONS = (
+    (
+        """
+        CREATE TABLE accounts (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name <> ''),
+            currency TEXT NOT NULL CHECK (currency GLOB '[A-Z][A-Z][A-Z]')
+        ) STRICT
+        """,
+    ),
+)
 
 
 class FinanceError(Exception):
@@ -41,8 +46,9 @@ def transaction() -> Iterator[sqlite3.Connection]:
 def _prepare_schema(db: sqlite3.Connection) -> None:
     version = db.execute("PRAGMA user_version").fetchone()[0]
     is_empty = db.execute("SELECT 1 FROM sqlite_schema").fetchone() is None
-    if version == 0 and is_empty:
-        db.execute(SCHEMA)
-        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-    elif version != SCHEMA_VERSION:
+    if version > len(MIGRATIONS) or (version == 0) != is_empty:
         raise FinanceError("This is not a database for this version of the application.")
+    for statements in MIGRATIONS[version:]:
+        for statement in statements:
+            db.execute(statement)
+    db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
