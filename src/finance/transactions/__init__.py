@@ -1,2 +1,0 @@
-"""Transaction query/update services."""
-
