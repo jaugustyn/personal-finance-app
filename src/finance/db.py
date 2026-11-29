@@ -5,6 +5,8 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+PROJECT = Path(__file__).resolve().parents[2]
+
 # Databases with versions 1-3 had a different structure and are not supported.
 BASE_VERSION = 3
 
@@ -63,7 +65,13 @@ class FinanceError(Exception):
 
 
 def database_path() -> Path:
-    return Path(os.environ.get("FINANCE_DB") or "~/.finance/finance.db").expanduser()
+    """Return FINANCE_DB or finance.db in the project folder."""
+    if path := os.environ.get("FINANCE_DB"):
+        return Path(path).expanduser()
+    if not (PROJECT / "pyproject.toml").is_file():
+        # Without --editable, the code is in a folder that reinstalling deletes.
+        raise FinanceError("Install the application with --editable or set FINANCE_DB.")
+    return PROJECT / "finance.db"
 
 
 @contextmanager

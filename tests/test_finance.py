@@ -1,11 +1,13 @@
 """Database rules."""
 import sqlite3
+from pathlib import Path
 
 import pytest
 
+from finance import db as finance_db
 from finance.accounts import get_or_create_account, list_accounts
 from finance.cli import main
-from finance.db import transaction
+from finance.db import database_path, transaction
 
 
 @pytest.fixture(autouse=True)
@@ -43,3 +45,17 @@ def test_other_databases_are_rejected_unchanged(database, capsys, version):
     assert main(["accounts"]) == 1
     assert "set FINANCE_DB to a new file" in capsys.readouterr().err
     assert database.read_bytes() == before
+
+
+def test_default_database_is_in_the_project_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("FINANCE_DB")
+    monkeypatch.chdir(tmp_path)  # The current folder does not matter.
+    assert database_path() == Path(__file__).resolve().parents[1] / "finance.db"
+
+
+def test_default_database_is_never_in_an_installed_package(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("FINANCE_DB")
+    monkeypatch.setattr(finance_db, "PROJECT", tmp_path)
+    assert main(["accounts"]) == 1
+    assert "--editable" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
