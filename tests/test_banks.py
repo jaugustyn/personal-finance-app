@@ -9,7 +9,7 @@ from finance.statement import Operation
 CREDIT_AGRICOLE = (
     "Na rachunek;Kategoria transakcji;Numer rachunku;Odbiorca;Tytuł;Data księgowania;Kwota;Kwota;"
     "Saldo po operacji;Opis\n"
-    "1;K;11 2222 3333;Sklep;Zakupy;03.04.2026 12:30:00;;-1\xa0041,00 PLN;1\xa0500,00 PLN;Opis\n"
+    "11 2222 3333;K;99 8888 7777;Sklep;Zakupy;03.04.2026 12:30:00;;-1\xa0041,00 PLN;1\xa0500,00 PLN;Opis\n"
 )
 REVOLUT = (
     "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n"

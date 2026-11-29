@@ -19,11 +19,11 @@ CA = (
 )
 # The spaces between thousands are non-breaking, as in real files.
 CA_SHOP = (
-    "1;K;11112222;;Sklep;Zakupy;A1;02.04.2026;03.04.2026 12:30:00;99,99 EUR;4,2;"
+    "11112222;K;77776666;;Sklep;Zakupy;A1;02.04.2026;03.04.2026 12:30:00;99,99 EUR;4,2;"
     "-1\xa0041,00 PLN;0,00 PLN;1\xa0500,00 PLN;Opis\n"
 )
 CA_SALARY = (
-    "1;K;11112222;Żółta;;Pensja;A2;;04.04.2026 08:00:00;;;"
+    "11112222;K;55554444;Żółta;;Pensja;A2;;04.04.2026 08:00:00;;;"
     "5\xa0000,00 PLN;;6\xa0500,00 PLN;Opis\n"
 )
 
@@ -80,12 +80,16 @@ def test_each_product_has_its_own_account(run):
     assert "new account" not in output
 
 
-def test_credit_agricole_file_must_have_one_account(run):
-    code, output = run(CA + CA_SALARY + CA_SHOP.replace("11112222", "99998888"))
-    assert code == 1
-    assert "should have one account" in output
-    with transaction() as db:
-        assert list_accounts(db) == []
+def test_credit_agricole_file_can_have_many_accounts(run):
+    text = CA + CA_SALARY + CA_SHOP.replace("11112222", "99998888")
+    code, output = run(text)
+    assert code == 0
+    assert "ca-2222-pln: 1 added" in output
+    assert "ca-8888-pln: 1 added" in output
+
+    _, output = run(text)
+    assert output.count("0 added, 1 already saved") == 2
+    assert "new account" not in output
 
 
 def test_one_bad_file_does_not_affect_the_others(tmp_path, run, capsys):

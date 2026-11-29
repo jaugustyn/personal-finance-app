@@ -18,7 +18,6 @@ class Bank(ABC):
 
     name: str
     headers: tuple[str, ...]  # Columns that identify this bank's files.
-    one_account_per_file: bool = False  # Reject files with more than one account.
 
     @abstractmethod
     def parse(self, row: Row) -> list[Operation]:

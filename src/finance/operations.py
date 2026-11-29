@@ -131,11 +131,6 @@ def parse_file(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counte
 
     if not operations:
         raise FinanceError("The file has no completed operations.")
-    accounts = {(item.account, item.currency) for _, item in operations}
-    if banks[0].one_account_per_file and len(accounts) > 1:
-        raise FinanceError(
-            "The file should have one account but has more. Nothing was imported."
-        )
     return banks[0].name, operations, skipped
 
 

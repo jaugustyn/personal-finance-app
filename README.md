@@ -19,7 +19,7 @@ matches only one account. `rename` needs the full code.
 
 Accounts are recognised from the files and created automatically. Each one has
 one currency. Revolut accounts are identified by product, and Credit Agricole
-accounts by account number, which is saved in the database.
+accounts by the number in `Na rachunek`, which is saved in the database.
 
 You can import the same or overlapping files again without creating duplicates.
 Export whole days. If two files each contain a different one of two identical

@@ -1,4 +1,7 @@
-"""Credit Agricole CSV. Each kind of operation fills in different columns."""
+"""Credit Agricole CSV. One file can contain many accounts.
+
+Each kind of operation fills in different columns.
+"""
 import re
 
 from finance.banks.base import Bank
@@ -7,12 +10,11 @@ from finance.statement import Operation, Row, parse_amount, parse_date, parse_ti
 
 class CreditAgricole(Bank):
     name = "ca"
-    one_account_per_file = True
     # Two columns are called "Kwota". The second one is the amount in the account's
     # currency, which changes the balance.
     headers = (
-        "Na rachunek", "Kategoria transakcji", "Numer rachunku", "Data księgowania", "Kwota",
-        "Kwota 2", "Saldo po operacji", "Opis",
+        "Na rachunek", "Kategoria transakcji", "Data księgowania", "Kwota", "Kwota 2",
+        "Saldo po operacji", "Opis",
     )
 
     def parse(self, row: Row) -> list[Operation]:
@@ -28,7 +30,8 @@ class CreditAgricole(Bank):
                 time=parse_time(row["Data księgowania"]),
                 amount=amount,
                 currency=currency,
-                account=row["Numer rachunku"].replace(" ", ""),
+                # This is the user's account. "Numer rachunku" can be another one.
+                account=row["Na rachunek"].replace(" ", ""),
                 counterparty=row.first(
                     "Nadawca" if amount > 0 else "Odbiorca", "Miejsce transakcji", "Opis"
                 ),
