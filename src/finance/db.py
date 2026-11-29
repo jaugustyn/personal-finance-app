@@ -1,0 +1,48 @@
+"""The SQLite database."""
+import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+SCHEMA = """
+CREATE TABLE accounts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (name <> ''),
+    currency TEXT NOT NULL CHECK (currency GLOB '[A-Z][A-Z][A-Z]')
+) STRICT
+"""
+
+
+class FinanceError(Exception):
+    """A problem the user can fix."""
+
+
+def database_path() -> Path:
+    return Path(os.environ.get("FINANCE_DB") or "~/.finance/finance.db").expanduser()
+
+
+@contextmanager
+def transaction() -> Iterator[sqlite3.Connection]:
+    """Save everything, or nothing if an error occurs."""
+    path = database_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.touch(mode=0o600)  # Only the owner can read a new database.
+    # Closing the connection without COMMIT rolls back all changes.
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("BEGIN IMMEDIATE")
+        _prepare_schema(db)
+        yield db
+        db.execute("COMMIT")
+
+
+def _prepare_schema(db: sqlite3.Connection) -> None:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    is_empty = db.execute("SELECT 1 FROM sqlite_schema").fetchone() is None
+    if version == 0 and is_empty:
+        db.execute(SCHEMA)
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    elif version != SCHEMA_VERSION:
+        raise FinanceError("This is not a database for this version of the application.")

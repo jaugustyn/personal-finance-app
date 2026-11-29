@@ -1,3 +1,1 @@
-"""Personal finance analysis core package."""
-
-__version__ = "0.1.0"
+"""A reliable register of financial operations from different sources."""
