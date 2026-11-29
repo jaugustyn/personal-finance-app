@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from finance.accounts import find_account, get_or_create_account
+from finance.accounts import get_or_create_account
 from finance.banks import BANKS
 from finance.db import FinanceError
 from finance.statement import Operation, SkipRow, column_key, read_csv
@@ -16,10 +16,19 @@ from finance.statement import Operation, SkipRow, column_key, read_csv
 
 @dataclass
 class Balance:
+    currency: str
     start: int  # Before the first operation.
     operations: int  # The sum of all operations.
     bank: int  # After the last operation, as reported by the bank.
     date: str  # The date of the last operation.
+
+    @property
+    def calculated(self) -> int:
+        return self.start + self.operations
+
+    @property
+    def difference(self) -> int:
+        return self.calculated - self.bank
 
 
 @dataclass
@@ -130,33 +139,36 @@ def parse_file(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counte
     return banks[0].name, operations, skipped
 
 
-def list_operations(db: sqlite3.Connection, account: str) -> list[tuple[str, int, str, str]]:
+def list_operations(db: sqlite3.Connection, code: str) -> list[tuple[str, int, str, str]]:
     """Return the date, amount, counterparty and description, oldest first."""
-    account_id = find_account(db, account)
     return db.execute(
         "SELECT date, amount, counterparty, description FROM operations"
-        " WHERE account_id = ? ORDER BY date, time, id",
-        (account_id,),
+        " JOIN accounts ON accounts.id = account_id WHERE code = ?"
+        " ORDER BY date, time, operations.id",
+        (code,),
     ).fetchall()
 
 
-def get_balance(db: sqlite3.Connection, account: str) -> Balance:
-    """Compare the sum of all operations with the balances reported by the bank."""
-    account_id = find_account(db, account)
+def get_balance(db: sqlite3.Connection, code: str) -> Balance | None:
+    """Compare the sum of all operations with the balances reported by the bank.
+
+    Return None if the bank does not report the balance after the last operation.
+    """
     rows = db.execute(
-        "SELECT date, amount, balance FROM operations WHERE account_id = ?"
-        " ORDER BY date, time, id",
-        (account_id,),
+        "SELECT currency, date, amount, balance FROM operations"
+        " JOIN accounts ON accounts.id = account_id WHERE code = ?"
+        " ORDER BY date, time, operations.id",
+        (code,),
     ).fetchall()
-    if not rows or rows[-1][2] is None:
-        raise FinanceError("The balance is unknown: the last operation has no bank balance.")
+    if not rows or rows[-1][3] is None:
+        return None
 
     # Subtract everything up to the first known balance to get the starting balance.
     total = 0
-    for _, amount, balance in rows:
+    for _, _, amount, balance in rows:
         total += amount
         if balance is not None:
             start = balance - total
             break
-    last_date, _, bank = rows[-1]
-    return Balance(start, sum(amount for _, amount, _ in rows), bank, last_date)
+    currency, date, _, bank = rows[-1]
+    return Balance(currency, start, sum(row[2] for row in rows), bank, date)

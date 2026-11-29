@@ -4,11 +4,18 @@ A reliable, local register of financial operations from different sources.
 It imports CSV files from Credit Agricole (in Polish) and Revolut (in English).
 
 ```bash
-uv run finance import ca.csv revolut.csv
-uv run finance accounts
-uv run finance operations revolut-current-pln
-uv run finance balance revolut-current-pln
+uv tool install --editable .          # once, to use "finance" without "uv run"
+
+finance import ca.csv revolut.csv
+finance accounts
+finance rename revolut-current-pln rev-pln
+finance operations rev-pln
+finance balance                       # all accounts
+finance balance ca                    # one account
 ```
+
+`operations` and `balance` also accept the beginning of an account code, if it
+matches only one account. `rename` needs the full code.
 
 Accounts are recognised from the files and created automatically. Each one has
 one currency. Revolut accounts are identified by product, and Credit Agricole

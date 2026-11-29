@@ -33,9 +33,28 @@ def list_accounts(db: sqlite3.Connection) -> list[str]:
     return [code for (code,) in db.execute("SELECT code FROM accounts ORDER BY code")]
 
 
-def find_account(db: sqlite3.Connection, code: str) -> int:
-    """Return the account's ID."""
-    found = db.execute("SELECT id FROM accounts WHERE code = ?", (code,)).fetchone()
-    if found is None:
-        raise FinanceError(f"There is no account '{code}'.")
-    return found[0]
+def find_account(db: sqlite3.Connection, text: str) -> str:
+    """Return the only account code that is equal to the text or starts with it."""
+    codes = list_accounts(db)
+    text = text.lower()
+    if text in codes:
+        return text
+    matching = [code for code in codes if code.startswith(text)]
+    if len(matching) == 1:
+        return matching[0]
+    if matching:
+        raise FinanceError(f"'{text}' matches several accounts: {', '.join(matching)}")
+    raise FinanceError(f"There is no account '{text}'. Accounts: {', '.join(codes) or 'none'}")
+
+
+def rename_account(db: sqlite3.Connection, old: str, new: str) -> None:
+    """Change the code. Files are still imported into the same account."""
+    codes = list_accounts(db)
+    if old not in codes:
+        # Do not accept only the start of a code when changing data.
+        raise FinanceError(f"There is no account '{old}'. Use its full code.")
+    if not re.fullmatch("[a-z0-9-]+", new):
+        raise FinanceError("Use only lowercase letters a-z, digits and hyphens.")
+    if new in codes and new != old:
+        raise FinanceError(f"The account '{new}' already exists.")
+    db.execute("UPDATE accounts SET code = ? WHERE code = ?", (new, old))

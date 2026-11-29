@@ -87,4 +87,4 @@ def test_sample_can_be_imported_twice_and_matches_the_bank_balance(name, tmp_pat
         assert sum(result.added for result in second.values()) == 0
         for code in first:
             balance = get_balance(db, code)
-            assert balance.start + balance.operations == balance.bank
+            assert balance is None or balance.difference == 0

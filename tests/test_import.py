@@ -199,7 +199,9 @@ THIRD = revolut_row("2026-04-01 10:00:00", "-8.50", "0.00", "120.00")
 def balance_lines(capsys, account="revolut-current-pln"):
     capsys.readouterr()
     assert main(["balance", account]) == 0
-    return [line.split()[-1] for line in capsys.readouterr().out.splitlines()]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(account)
+    return [line.split()[-1] for line in lines[1:]]
 
 
 def test_balance_starts_from_the_balance_in_the_file(run, capsys):
@@ -214,3 +216,45 @@ def test_balance_shows_a_missing_operation_until_it_is_imported(run, capsys):
 
     run(REVOLUT + SECOND)
     assert balance_lines(capsys)[-1] == "0.00"
+
+
+def test_start_of_a_code_is_enough_if_it_matches_one_account(run, capsys):
+    run(REVOLUT + COFFEE + COFFEE.replace("Current", "Savings"))
+    assert main(["operations", "REVOLUT-S"]) == 0
+    assert "Kawa" in capsys.readouterr().out
+
+    assert main(["balance", "revolut"]) == 1
+    assert "revolut-current-pln, revolut-savings-pln" in capsys.readouterr().err
+    assert main(["balance", "x"]) == 1
+    assert "There is no account 'x'" in capsys.readouterr().err
+
+
+def test_balance_without_an_account_shows_all_accounts(run, capsys):
+    run(CA + CA_SALARY)
+    run(REVOLUT + FIRST + THIRD)
+    capsys.readouterr()
+    assert main(["balance"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "ca-2222-pln               6500.00 PLN  2026-04-04",
+        "revolut-current-pln         70.00 PLN  2026-04-01  Warning: difference -50.00",
+    ]
+
+
+def test_renamed_account_still_receives_its_files(run, capsys):
+    run(REVOLUT + COFFEE)
+    assert main(["rename", "revolut-current-pln", "rev"]) == 0
+    _, output = run(REVOLUT + COFFEE + COFFEE.replace("Kawa", "Herbata"))
+    assert "rev: 1 added, 1 already saved\n" in output
+    assert len(saved("rev")) == 2
+
+
+def test_wrong_renames_are_rejected(run):
+    run(REVOLUT + COFFEE + COFFEE.replace("Current", "Savings"))
+    for old, new in [
+        ("revolut-c", "new"),  # Only the start of the code.
+        ("revolut-current-pln", "revolut-savings-pln"),
+        ("revolut-current-pln", "Has Spaces"),
+    ]:
+        assert main(["rename", old, new]) == 1
+    with transaction() as db:
+        assert list_accounts(db) == ["revolut-current-pln", "revolut-savings-pln"]
