@@ -1,8 +1,6 @@
-"""One module per bank. To add a bank, write a module and add it to PARSERS.
+"""Supported banks. See Bank in base.py to learn how to add one."""
+from finance.banks.base import Bank
+from finance.banks.credit_agricole import CreditAgricole
+from finance.banks.revolut import Revolut
 
-A module has NAME, the HEADERS that identify its files, and parse(row). It only
-reads data: it never uses the database.
-"""
-from finance.banks import credit_agricole, revolut
-
-PARSERS = (credit_agricole, revolut)
+BANKS: tuple[Bank, ...] = (CreditAgricole(), Revolut())

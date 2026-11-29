@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from finance.accounts import find_account
-from finance.banks import PARSERS
+from finance.banks import BANKS
 from finance.db import FinanceError
 from finance.statement import Operation, SkipRow, column_key, read_csv
 
@@ -39,7 +39,7 @@ def import_file(
     except OSError:
         raise FinanceError(f"Cannot read the file {path}") from None
 
-    source, operations, skipped = _parse(content)
+    source, operations, skipped = parse_file(content)
     operations, other = _select(operations, currency, product)
     skipped += other
 
@@ -92,7 +92,7 @@ def import_file(
     return ImportResult(source, added, len(operations) - added, skipped)
 
 
-def _parse(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counter[str]]:
+def parse_file(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counter[str]]:
     """Return the bank, its operations with their line numbers, and skipped rows."""
     try:
         columns, rows = read_csv(content)
@@ -101,16 +101,16 @@ def _parse(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counter[st
         reason = "unknown encoding" if isinstance(error, UnicodeError) else error
         raise FinanceError(f"Cannot read the file: {reason}. Nothing was imported.") from None
 
-    parsers = [p for p in PARSERS if columns.issuperset(map(column_key, p.HEADERS))]
-    if len(parsers) != 1:
-        names = ", ".join(parser.NAME for parser in PARSERS)
+    banks = [bank for bank in BANKS if columns.issuperset(map(column_key, bank.headers))]
+    if len(banks) != 1:
+        names = ", ".join(bank.name for bank in BANKS)
         raise FinanceError(f"Unknown file format. Supported: {names}")
 
     operations: list[tuple[int, Operation]] = []
     skipped: Counter[str] = Counter()
     for row in rows:
         try:
-            found = [item for item in parsers[0].parse(row) if item.amount]
+            found = [item for item in banks[0].parse(row) if item.amount]
             if not found:
                 raise SkipRow("zero amount")
         except SkipRow as reason:
@@ -119,7 +119,7 @@ def _parse(content: bytes) -> tuple[str, list[tuple[int, Operation]], Counter[st
             raise FinanceError(f"Line {row.line}: {error}. Nothing was imported.") from None
         else:
             operations += [(row.line, item) for item in found]
-    return parsers[0].NAME, operations, skipped
+    return banks[0].name, operations, skipped
 
 
 def _select(

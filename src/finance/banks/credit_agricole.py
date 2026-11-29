@@ -1,40 +1,42 @@
 """Credit Agricole CSV. Each kind of operation fills in different columns."""
 import re
 
+from finance.banks.base import Bank
 from finance.statement import Operation, Row, parse_amount, parse_date, parse_time
 
-NAME = "credit_agricole"
-# Two columns are called "Kwota". The second one is the amount in the account's
-# currency, which changes the balance.
-HEADERS = (
-    "Na rachunek", "Kategoria transakcji", "Data księgowania", "Kwota", "Kwota 2",
-    "Saldo po operacji", "Opis",
-)
 
+class CreditAgricole(Bank):
+    name = "credit_agricole"
+    # Two columns are called "Kwota". The second one is the amount in the account's
+    # currency, which changes the balance.
+    headers = (
+        "Na rachunek", "Kategoria transakcji", "Data księgowania", "Kwota", "Kwota 2",
+        "Saldo po operacji", "Opis",
+    )
 
-def parse(row: Row) -> list[Operation]:
-    amount, currency = _parse_money(row["Kwota 2"])
-    balance, balance_currency = _parse_money(row["Saldo po operacji"])
-    if currency != balance_currency:
-        raise ValueError("the amount and the balance have different currencies")
+    def parse(self, row: Row) -> list[Operation]:
+        amount, currency = _parse_money(row["Kwota 2"])
+        balance, balance_currency = _parse_money(row["Saldo po operacji"])
+        if currency != balance_currency:
+            raise ValueError("the amount and the balance have different currencies")
 
-    return [
-        Operation(
-            # "Data operacji" is often empty.
-            date=parse_date(row["Data księgowania"]),
-            time=parse_time(row["Data księgowania"]),
-            amount=amount,
-            currency=currency,
-            counterparty=row.first(
-                "Nadawca" if amount > 0 else "Odbiorca", "Miejsce transakcji", "Opis"
-            ),
-            description=row.first("Tytuł", "Opis szczegółowy", "Opis"),
-            reference=row.first(
-                "Numer referencyjny", "Numer transakcji", "Numer transakcji BLIK"
-            ),
-            balance=balance,
-        )
-    ]
+        return [
+            Operation(
+                # "Data operacji" is often empty.
+                date=parse_date(row["Data księgowania"]),
+                time=parse_time(row["Data księgowania"]),
+                amount=amount,
+                currency=currency,
+                counterparty=row.first(
+                    "Nadawca" if amount > 0 else "Odbiorca", "Miejsce transakcji", "Opis"
+                ),
+                description=row.first("Tytuł", "Opis szczegółowy", "Opis"),
+                reference=row.first(
+                    "Numer referencyjny", "Numer transakcji", "Numer transakcji BLIK"
+                ),
+                balance=balance,
+            )
+        ]
 
 
 def _parse_money(text: str) -> tuple[int, str]:

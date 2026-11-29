@@ -28,7 +28,7 @@ not prove that everything is right: errors can cancel out, and operations before
 the first or after the last one are not checked. With only one row from the bank
 file, the difference is always zero.
 
-To add a bank, write a module in `src/finance/banks` and add it to `PARSERS`.
+To add a bank, follow the steps in `src/finance/banks/base.py`.
 
 The data is stored in `~/.finance/finance.db` and is not encrypted. Set
 `FINANCE_DB` to use another file. To run the tests, use `uv run pytest`.
